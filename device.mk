@@ -54,7 +54,7 @@ PRODUCT_PACKAGES += \
 
 # Recovery passthrough HALs
 PRODUCT_PACKAGES += \
-    android.hardware.boot@1.2-impl.recovery \
+    android.hardware.boot@1.2-impl-x663 \
     android.hardware.fastboot@1.1-impl-mock \
     android.hardware.health@2.1-impl.recovery
 

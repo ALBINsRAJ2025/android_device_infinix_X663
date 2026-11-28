@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+
+cc_library_shared {
+    name: "android.hardware.boot@1.2-impl-x663",
+    stem: "android.hardware.boot@1.0-impl-1.2",
+    defaults: ["hidl_defaults"],
+    relative_install_path: "hw",
+    recovery: true,
+    cflags: [
+        "-D_FILE_OFFSET_BITS=64",
+        "-Werror",
+        "-Wall",
+        "-Wextra",
+    ],
+    srcs: ["BootControl.cpp"],
+    shared_libs: [
+        "android.hardware.boot@1.0",
+        "android.hardware.boot@1.1",
+        "android.hardware.boot@1.2",
+        "libbase",
+        "libhardware",
+        "libhidlbase",
+        "liblog",
+        "libutils",
+    ],
+    static_libs: [
+        "libboot_control",
+        "libbootloader_message_vendor",
+        "libfstab",
+    ],
+}
