@@ -4,7 +4,7 @@
 LOCAL_PATH := $(call my-dir)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := X663FrameworkResOverlay
+LOCAL_PACKAGE_NAME := X663FrameworkResOverlay
 LOCAL_MODULE_TAGS := optional
 LOCAL_PRIVATE_PLATFORM_APIS := true
 LOCAL_CERTIFICATE := platform
