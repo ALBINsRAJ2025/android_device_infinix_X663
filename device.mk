@@ -100,3 +100,7 @@ endif
 include $(LOCAL_PATH)/debug/debug-bootloop.mk
 
 $(call inherit-product, $(LOCAL_PATH)/gapps/gapps.mk)
+
+# Runtime resource overlays
+PRODUCT_PACKAGES += \
+    X663FrameworkResOverlay
