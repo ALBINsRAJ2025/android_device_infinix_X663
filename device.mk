@@ -98,3 +98,5 @@ endif
 
 # First-boot debug logging
 include $(LOCAL_PATH)/debug/debug-bootloop.mk
+
+$(call inherit-product, $(LOCAL_PATH)/gapps/gapps.mk)
