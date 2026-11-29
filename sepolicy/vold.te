@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 ALBINsRAJ2025
+
+allow vold tranfs_file:dir r_dir_perms;
+allow vold persist_data_file:dir r_dir_perms;

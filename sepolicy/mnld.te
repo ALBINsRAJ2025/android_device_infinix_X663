@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 ALBINsRAJ2025
+
+allow mnld default_prop:file r_file_perms;
+allow mnld sysfs_backlight_file:file r_file_perms;

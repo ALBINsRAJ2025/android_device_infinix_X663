@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 ALBINsRAJ2025
+
+allow fuelgauged_nvram sysfs_dt_firmware_android:dir r_dir_perms;

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 ALBINsRAJ2025
+
+allow nvram_daemon proc_cmdline:file r_file_perms;
+allow nvram_daemon sysfs_dt_firmware_android:dir r_dir_perms;

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 ALBINsRAJ2025
+
+set_prop(mtk_hal_power, vendor_mtk_powerhal_gpu_prop)

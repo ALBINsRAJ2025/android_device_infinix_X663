@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 ALBINsRAJ2025
+
+get_prop(appdomain, vendor_memfusion_size_prop)
+get_prop(appdomain, vendor_memfusion_state_prop)
+get_prop(appdomain, vendor_uxcompaction_enable_prop)
+
+get_prop(radio, vendor_memfusion_size_prop)
+get_prop(radio, vendor_memfusion_state_prop)
+get_prop(radio, vendor_uxcompaction_enable_prop)
+
+get_prop(secure_element, vendor_memfusion_size_prop)
+get_prop(secure_element, vendor_memfusion_state_prop)
+get_prop(secure_element, vendor_uxcompaction_enable_prop)
+
+get_prop(bluetooth, vendor_memfusion_size_prop)
+get_prop(bluetooth, vendor_memfusion_state_prop)
+get_prop(bluetooth, vendor_uxcompaction_enable_prop)
+
+get_prop(network_stack, vendor_memfusion_size_prop)
+get_prop(network_stack, vendor_memfusion_state_prop)
+get_prop(network_stack, vendor_uxcompaction_enable_prop)
+
+get_prop(shared_relro, vendor_memfusion_size_prop)
+get_prop(shared_relro, vendor_memfusion_state_prop)
+get_prop(shared_relro, vendor_uxcompaction_enable_prop)
+
+get_prop(webview_zygote, vendor_memfusion_size_prop)
+get_prop(webview_zygote, vendor_memfusion_state_prop)
+get_prop(webview_zygote, vendor_uxcompaction_enable_prop)
+
+get_prop(system_server_startup, vendor_memfusion_size_prop)
+get_prop(system_server_startup, vendor_memfusion_state_prop)
+get_prop(system_server_startup, vendor_uxcompaction_enable_prop)
+
+get_prop(su, vendor_memfusion_size_prop)
+get_prop(su, vendor_memfusion_state_prop)
+get_prop(su, vendor_uxcompaction_enable_prop)
+
+get_prop(shell, vendor_memfusion_size_prop)
+get_prop(shell, vendor_memfusion_state_prop)
+get_prop(shell, vendor_uxcompaction_enable_prop)

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 ALBINsRAJ2025
+
+allow rild vendor_default_prop:file r_file_perms;
+set_prop(rild, vendor_default_prop)
