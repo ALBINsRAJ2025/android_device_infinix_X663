@@ -164,7 +164,7 @@ BOARD_AVB_BOOT_ROLLBACK_INDEX_LOCATION := 3
 BOARD_VNDK_VERSION := current
 
 # Vendor SELinux policy port
-X663_SEPOLICY_PORT ?= true
+X663_SEPOLICY_PORT ?= false
 X663_SELINUX_PERMISSIVE ?= false
 
 # Permissive helper guard
