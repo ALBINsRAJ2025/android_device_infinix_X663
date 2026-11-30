@@ -91,7 +91,7 @@
     <string-array name="config_biometric_sensors" translatable="false">
         <item>0:2:15</item>
     </string-array>
-    <integer name="config_num_physical_slots">2</integer>
+    <integer name="config_num_physical_slots">3</integer>
     <bool name="config_supportsMicToggle">true</bool>
     <bool name="config_supportsCamToggle">false</bool>
 
