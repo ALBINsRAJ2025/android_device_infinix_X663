@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 ALBINsRAJ2025
+
+attribute hal_mtk_dmc_client;
+attribute hal_mtk_em_client;
+attribute hal_mtk_md_dbfilter_client;
+attribute hal_mtk_thp_client;
+attribute hal_mtk_wfo_client;
+attribute hal_presence_server;
+attribute hal_tee_client;
+attribute hal_teei_ifaa_client;
+attribute hal_teei_tui_client;
+attribute hal_teei_wechat_client;
+attribute hal_teeregistry_client;
+attribute hal_tranhwinfo_client;
+attribute mtk_hal_pplagent_client;
+
+typeattribute system_app hal_presence_client;
