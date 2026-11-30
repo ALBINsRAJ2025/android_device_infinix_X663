@@ -97,7 +97,7 @@
         <item>224</item>
         <item>255</item>
     </integer-array>
-    <float-array name="config_screenBrightnessNits">
+    <array name="config_screenBrightnessNits">
         <item>0.0</item>
         <item>62.5</item>
         <item>125.0</item>
@@ -107,7 +107,7 @@
         <item>375.0</item>
         <item>437.5</item>
         <item>500.0</item>
-    </float-array>
+    </array>
 
     <!-- The stock FrameworkResOverlayExt uses 61 on this 60 Hz panel to keep
          the framework from selecting a lower refresh-rate mode. -->
