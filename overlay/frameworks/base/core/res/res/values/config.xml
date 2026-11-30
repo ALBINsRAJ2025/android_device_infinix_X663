@@ -79,36 +79,6 @@
         <item>255</item>
     </integer-array>
 
-    <!-- Backlight and nits mapping. The stock FrameworkResOverlayExt ships
-         empty nits arrays, so DisplayDeviceConfig falls back to a simple
-         linear strategy and logcat fills with "requesting nits when no
-         mapping exists" on every brightness change. The backlight range
-         0-255 is the measured scale the stock lights HAL writes to
-         /sys/class/leds/lcd-backlight/brightness; nits are linear from 0 to
-         the 500 nits this display advertises to the platform. -->
-    <integer-array name="config_screenBrightnessBacklight">
-        <item>0</item>
-        <item>32</item>
-        <item>64</item>
-        <item>96</item>
-        <item>128</item>
-        <item>160</item>
-        <item>192</item>
-        <item>224</item>
-        <item>255</item>
-    </integer-array>
-    <array name="config_screenBrightnessNits">
-        <item>0.0</item>
-        <item>62.5</item>
-        <item>125.0</item>
-        <item>187.5</item>
-        <item>250.0</item>
-        <item>312.5</item>
-        <item>375.0</item>
-        <item>437.5</item>
-        <item>500.0</item>
-    </array>
-
     <!-- The stock FrameworkResOverlayExt uses 61 on this 60 Hz panel to keep
          the framework from selecting a lower refresh-rate mode. -->
     <integer name="config_defaultPeakRefreshRate">61</integer>
