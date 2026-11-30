@@ -29,10 +29,6 @@ get_prop(webview_zygote, vendor_memfusion_size_prop)
 get_prop(webview_zygote, vendor_memfusion_state_prop)
 get_prop(webview_zygote, vendor_uxcompaction_enable_prop)
 
-get_prop(system_server_startup, vendor_memfusion_size_prop)
-get_prop(system_server_startup, vendor_memfusion_state_prop)
-get_prop(system_server_startup, vendor_uxcompaction_enable_prop)
-
 get_prop(su, vendor_memfusion_size_prop)
 get_prop(su, vendor_memfusion_state_prop)
 get_prop(su, vendor_uxcompaction_enable_prop)
