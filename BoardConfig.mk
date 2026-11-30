@@ -51,7 +51,7 @@ BOARD_KERNEL_TAGS_OFFSET := 0x0bc08000
 BOARD_KERNEL_SECOND_OFFSET := 0x00000000
 BOARD_DTB_OFFSET := 0x0bc08000
 
-BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.hardware=mt6768 androidboot.init_fatal_reboot_target=recovery
+BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.hardware=mt6768 androidboot.init_fatal_reboot_target=recovery androidboot.selinux=permissive
 
 TARGET_KERNEL_VERSION := 4.19
 TARGET_KERNEL_SOURCE := device/infinix/X663/kernel-headers
