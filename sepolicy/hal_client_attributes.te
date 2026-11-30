@@ -6,6 +6,7 @@ attribute hal_mtk_em_client;
 attribute hal_mtk_md_dbfilter_client;
 attribute hal_mtk_thp_client;
 attribute hal_mtk_wfo_client;
+attribute hal_presence_client;
 attribute hal_presence_server;
 attribute hal_tee_client;
 attribute hal_teei_ifaa_client;
