@@ -191,6 +191,7 @@ BOARD_SYSTEM_EXT_PUBLIC_PREBUILT_DIRS = $(DEVICE_PATH)/sepolicy_compat/public $(
 X663_SEPOLICY_DIRS :=
 ifeq ($(X663_SEPOLICY_PORT),true)
 X663_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy
+X663_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
 endif
 ifeq ($(X663_SELINUX_PERMISSIVE),true)
 X663_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy_permissive
