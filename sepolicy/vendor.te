@@ -14147,7 +14147,7 @@ allow dumpstate untrusted_app:process { signull };
 type_transition sensorhub_app sensorhub_app:anon_inode "[userfaultfd]";
 type_transition mobicore_app mobicore_app:anon_inode "[userfaultfd]";
 type_transition emcamera_app emcamera_app:anon_inode "[userfaultfd]";
-type_transition hal_wifi_supplicant_default wifi_data_file:dir "sockets";
+type_transition hal_wifi_supplicant_default wifi_data_file:dir wpa_socket "sockets";
 
 
 
