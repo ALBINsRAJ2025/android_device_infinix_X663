@@ -1,13 +1,5 @@
 # Trustonic TEE daemon
-type mobicore, domain;
-type mobicore_exec, exec_type, vendor_file_type, file_type;
-type mobicore_vendor_file, file_type, vendor_file_type;
-type mobicore_data_file, file_type, data_file_type;
-type mobicore_admin_device, dev_type;
-type mobicore_user_device, dev_type, mlstrustedobject;
-type mobicore_tui_device, dev_type;
 init_daemon_domain(mobicore)
-
 allow mobicore mobicore_exec:file { read getattr map execute open entrypoint };
 allow mobicore mobicore_admin_device:chr_file { ioctl read write getattr lock append map open watch watch_reads };
 allow mobicore mobicore_user_device:chr_file { ioctl read write getattr lock append map open watch watch_reads };
@@ -18,7 +10,6 @@ allow mobicore mobicore_vendor_file:dir { search };
 allow mobicore mobicore_vendor_file:file { read getattr map open };
 allow mobicore unlabeled:dir { search };
 allow mobicore mnt_vendor_file:dir { search };
-
 # TEE clients
 allow hal_keymaster_default mobicore:unix_stream_socket { read write connectto };
 allow hal_keymaster_default mobicore_user_device:chr_file { ioctl read write getattr lock append map open watch watch_reads };
@@ -33,3 +24,4 @@ allow hal_graphics_allocator_default mobicore_user_device:chr_file { ioctl read 
 allow mediacodec mobicore:unix_stream_socket { connectto };
 allow mediacodec mobicore_user_device:chr_file { ioctl read write getattr lock append map open watch watch_reads };
 allow mediacodec mobicore_data_file:file { read getattr open };
+
