@@ -3,7 +3,7 @@
 
 type vendor_lineage_health, domain;
 type vendor_lineage_health_exec, exec_type, vendor_file_type, file_type;
-type vendor_lineage_health_service, service_manager_type;
+type vendor_lineage_health_service, vndservice_manager_type;
 
 init_daemon_domain(vendor_lineage_health)
 vndbinder_use(vendor_lineage_health)
