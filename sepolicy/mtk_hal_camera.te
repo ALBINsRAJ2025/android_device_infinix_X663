@@ -2,4 +2,5 @@
 # Copyright (C) 2026 ALBINsRAJ2025
 
 allow mtk_hal_camera default_prop:file r_file_perms;
-allow mtk_hal_camera shell_data_file:dir r_dir_perms;
+allow mtk_hal_camera vendor_data_file:dir r_dir_perms;
+dontaudit mtk_hal_camera shell_data_file:dir search;
