@@ -5,9 +5,14 @@
 LOCAL_PATH := device/infinix/X663
 X663_INIT_OUT := $(if $(OUT_DIR),$(OUT_DIR),out)/target/product/$(if $(TARGET_DEVICE),$(TARGET_DEVICE),X663)/obj/X663-INIT
 
+# Product identity
+PRODUCT_SHIPPING_API_LEVEL := 30
+PRODUCT_CHARACTERISTICS := phone
+
 # Stock vendor payload
 $(call inherit-product, vendor/infinix/X663/X663-vendor.mk)
 
+# Vendor init and policy files
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.mt6768:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.mt6768 \
     $(LOCAL_PATH)/rootdir/etc/init.x663.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.x663.rc \
@@ -52,46 +57,35 @@ PRODUCT_PACKAGES_DEBUG += \
 PRODUCT_PACKAGES += \
     fastbootd
 
-# Recovery passthrough HALs
+# Recovery HALs
 PRODUCT_PACKAGES += \
     android.hardware.boot@1.2-impl-x663 \
     android.hardware.fastboot@1.1-impl-mock \
     android.hardware.health@2.1-impl.recovery
 
-# Lineage health HAL: charging control
+# Lineage health HAL
 PRODUCT_PACKAGES += \
     vendor.lineage.health-service.default
 
-PRODUCT_SHIPPING_API_LEVEL := 30
-PRODUCT_CHARACTERISTICS := phone
-
+# VNDK
 ifeq ($(PLATFORM_SDK_VERSION),32)
 PRODUCT_EXTRA_VNDK_VERSIONS := 31
 PRODUCT_VENDOR_PROPERTIES += ro.vndk.version=31
 endif
 
-# SoC model properties
+# SoC properties
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.soc.manufacturer=Mediatek \
     ro.vendor.soc.model=MT6769H \
     ro.vendor.soc.model_ready=1
 
+# SELinux policy
 PRODUCT_PRECOMPILED_SEPOLICY := false
 
-# Recovery-as-boot fstab
+# Recovery
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.mt6768:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/fstab.mt6768
 
-# Stock carrier APN database
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/apns-conf.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/apns-conf.xml
-
-# USB host and accessory feature declarations
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/permissions/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.hardware.usb.host.xml \
-    $(LOCAL_PATH)/configs/permissions/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.hardware.usb.accessory.xml
-
-# Recovery ramdisk
 PRODUCT_PACKAGES += \
     init.recovery.mt6768.rc \
     mcDriverDaemon \
@@ -100,14 +94,25 @@ PRODUCT_PACKAGES += \
     mtk-usb.rc \
     ueventd.mt6768.rc
 
+# APN database
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/apns-conf.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/apns-conf.xml
+
+# USB feature declarations
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/permissions/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.hardware.usb.host.xml \
+    $(LOCAL_PATH)/configs/permissions/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.hardware.usb.accessory.xml
+
+# Kernel
 ifeq ($(wildcard vendor/lineage/build/tasks/kernel.mk),)
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/kernel/Image.gz:kernel
 endif
 
-# First-boot debug logging
+# Debug
 include $(LOCAL_PATH)/debug/debug-bootloop.mk
 
+# GApps
 $(call inherit-product, $(LOCAL_PATH)/gapps/gapps.mk)
 
 # Runtime resource overlays
