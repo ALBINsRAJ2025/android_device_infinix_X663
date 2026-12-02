@@ -15,6 +15,10 @@ $(X663_INIT_OUT)/$(1): $(X663_INIT_SRC)/$(1)
 	     -e '/^on property:sys\.powerctl=\*/ {N; d;}' $$< > $$@
 	@if [ "$(1)" = "init.mt6768.rc" ]; then \
 	  sed -i -e '/mount_all \/vendor\/etc\/fstab\.mt6768 --late/i \    start mobicore\n    class_start early_hal\n    start vendor.keymaster-4-1-trustonic\n    start vendor.gatekeeper-1-0' $$@; \
+	  blk=$$(grep -B4 -F 'mount_all /vendor/etc/fstab.mt6768 --late' $$@ | head -n4); \
+	  for want in 'start mobicore' 'class_start early_hal' 'start vendor.keymaster-4-1-trustonic' 'start vendor.gatekeeper-1-0'; do \
+	    printf '%s\n' "$$blk" | grep -qF "$$want" || { echo "X663 init: $$@ lost '$$want'"; rm -f $$@; exit 1; }; \
+	  done; \
 	fi
 	@if grep -Eq '^[[:space:]]*(tran_factory_reset|powerctl)' $$@; then \
 	  echo "X663 init: $$@ still carries a command that init does not know"; \
