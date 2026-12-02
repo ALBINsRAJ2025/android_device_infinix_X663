@@ -12,11 +12,23 @@ into the policy build.
 sepolicy/
 ├── README.md              this file
 ├── convert_cil_to_te.py   converts the stock vendor_sepolicy.cil to .te
+├── tests/                 converter regression tests
 ├── aosp_provided_types.txt  AOSP 12.1 types (declarations to skip)
-├── aosp_provided_attrs.txt  AOSP 12.1 attributes (declarations to skip)
+├── aosp_provided_attrs.txt  AOSP 12.1 names (types and attributes)
 ├── vendor.te              the converted vendor policy
-└── mtk_platform.te        MTK platform symbols to add (currently empty)
+├── file_contexts          stock vendor file labels
+├── property_contexts      stock vendor property labels
+├── service_contexts       stock vendor service labels
+├── hwservice_contexts     stock vendor hwservice labels
+├── seapp_contexts         stock vendor seapp labels
+├── vndservice_contexts    stock vnd service labels
+└── mtk_platform.te        MTK platform symbols to add
 ```
+
+The context files must keep these names: the build reads `file_contexts`,
+`property_contexts`, `service_contexts`, `hwservice_contexts`, `seapp_contexts`
+and `vndservice_contexts` by name from every policy directory. A file called
+`vendor_file_contexts` is never read.
 
 ## Conversion
 
@@ -25,14 +37,56 @@ python3 sepolicy/convert_cil_to_te.py \
     /sdcard/x663project/stock_firmware/unpacked/sepolicy/vendor_sepolicy.cil \
     sepolicy/vendor.te \
     --types sepolicy/aosp_provided_types.txt \
-    --attrs sepolicy/aosp_provided_attrs.txt
+    --attrs sepolicy/aosp_provided_attrs.txt \
+    --strip-version-suffix _31_0 \
+    --platform-cil /tmp/stock_v/etc/selinux/plat_pub_versioned.cil \
+    --genfs-contexts sepolicy/vendor/genfs_contexts
 ```
 
 Keeps every `allow`/`dontaudit`/`allowxperm`/`type_transition`/`genfscon`
-rule; skips AOSP 12.1-declared types (124) and attributes (8); drops
+rule; skips AOSP 12.1-declared types (124) and attributes; drops
 `neverallow` (AOSP runs that check), `roletype` (single role `r`) and
-`typealias` (expanded). Verified by rule equivalence: 8,948 rules and 919
-genfscon/type_transition statements, 0 missing / 0 extra.
+`typealias` (expanded). The stock `genfscon` labels are written to a
+`genfs_contexts` file, because `genfscon` is not a `.te` rule.
+
+A `typeattributeset` in the stock CIL states the whole membership of an
+attribute, so it repeats the platform memberships. The converter keeps a
+membership only when the platform does not already hold it: the member must
+not be a platform type, or the attribute must not be a platform name. The
+platform names come from `aosp_provided_types.txt` and
+`aosp_provided_attrs.txt`; the stock `plat_pub_versioned.cil` is not used for
+this decision because it describes the stock platform, not the Lineage 19.1
+platform this tree builds against.
+
+The converter fails on a construct it cannot render instead of dropping it.
+`base_typeattr_N` masks are build artefacts of `checkpolicy`; the rules that
+use them are rendered with the `.te` set syntax (`{ domain -isolated_app }`),
+using the mask definition from the platform policy passed in
+`--platform-cil`.
+
+The output is deterministic and reproduces `vendor.te` statement for
+statement. The only differences are the two rules that the tree drops on
+purpose: the wifi supplicant `wpa_socket` file transition, which Lineage's
+`system/sepolicy/vendor` already declares, and the `timed_output` vibrator
+genfs label, which Lineage's common policy already declares.
+
+## Tests
+
+```bash
+cd sepolicy/tests
+X663_STOCK_CIL=<stock vendor_sepolicy.cil> \
+X663_PLATFORM_CIL=<stock plat_pub_versioned.cil> \
+python3 -m unittest test_convert_cil_to_te
+```
+
+The suite covers the parser (nested expressions, quoted strings, comments,
+unbalanced input), the renderer (allow, extended permissions, ioctl lists and
+ranges, genfs labels, MLS ranges, named type transitions, set expressions),
+the unsupported-syntax errors, the platform membership rule and the semantic
+comparison of the generated `.te` against the stock CIL. It also checks that
+the converter reproduces the committed `vendor.te` and `vendor/genfs_contexts`
+statement for statement. Without the two environment variables the
+stock-wide tests are skipped and the unit tests still run.
 
 ## Enabling
 
