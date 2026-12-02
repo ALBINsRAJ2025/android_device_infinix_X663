@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 ALBINsRAJ2025
 
+X663_GAPPS ?= true
+
+ifeq ($(X663_GAPPS),true)
 GAPPS_DIR ?= vendor/gapps/mtg-12.1
 
 ifeq ($(wildcard $(GAPPS_DIR)/system/product/priv-app/GmsCore/GmsCore.apk),)
-$(error MindTheGapps payload missing at $(GAPPS_DIR); run device/infinix/X663/gapps/fetch-gapps.sh)
+$(error MindTheGapps payload missing at $(GAPPS_DIR); run device/infinix/X663/gapps/fetch-gapps.sh or set X663_GAPPS=false)
 endif
 
 GAPPS_PRODUCT_FILES := $(shell cd $(GAPPS_DIR)/system/product && find . -type f ! -name '*.apk' | sed 's|^\./||' | sort)
@@ -31,3 +34,6 @@ PRODUCT_PACKAGES += \
     SpeechServicesByGoogle \
     Velvet \
     talkback
+else
+$(warning X663_GAPPS=false: MindTheGapps excluded from this product)
+endif
