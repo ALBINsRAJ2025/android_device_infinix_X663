@@ -4,6 +4,7 @@
 on init
     setprop sys.usb.configfs 1
     setprop sys.usb.ffs.aio_compat 0
+    mount pstore pstore /sys/fs/pstore nodev noexec nosuid
 
 on fs && property:ro.debuggable=0
     write /sys/class/udc/musb-hdrc/device/cmode 2
@@ -26,6 +27,16 @@ on property:sys.usb.config=sideload
     mkdir /metadata/vold/metadata_encryption 0700 root root
     mkdir /metadata/ota 0700 root system
     mkdir /metadata/ota/snapshots 0700 root system
+
+on post-fs && property:ro.debuggable=1
+    start x663-recovery-log
+
+service x663-recovery-log /system/bin/sh /system/bin/x663-recovery-log.sh
+    user root
+    group root
+    seclabel u:r:su:s0
+    restart_period 300
+    disabled
 
 service mobicore /system/bin/mcDriverDaemon
     user root

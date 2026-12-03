@@ -1,78 +1,70 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# First-boot debug report
+# Boot completed report
 
-SRC=/metadata/x663-logs
-DST=/data/local/tmp/x663-logs
+umask 077
+X663_FILE_MODE=${X663_FILE_MODE:-0640}
+X663_DIR_MODE=${X663_DIR_MODE:-0750}
+X663_OWNER=${X663_OWNER:-0:2000}
+. "${X663_LIB:-/system/bin/x663-loglib.sh}"
 
-find_ext() {
-    if [ -d /mnt/sdcard_debug/x663-logs ]; then
-        echo "/mnt/sdcard_debug/x663-logs"
-        return 0
-    fi
+STATE="$EARLY_BASE/state"
+ISSUES=
 
-    for base in /storage/* /mnt/media_rw/* /mnt/expand/*; do
-        case "$base" in
-            /storage/emulated|/storage/emulated/*|/storage/self|/storage/self/*)
-                continue
-                ;;
-        esac
-        [ -d "$base" ] || continue
-        d="$base/x663-logs"
-        mkdir -p "$d" 2>/dev/null || continue
-        : > "$d/.x663-write-test" 2>/dev/null || continue
-        rm -f "$d/.x663-write-test" 2>/dev/null
-        echo "$d"
-        return 0
-    done
+mkdir_private "$LOG_BASE" 2>/dev/null || true
+prepare_attempt || exit 1
+DIR="$X663_DIR"
+ISSUES="$DIR/issues.txt"
+ensure_issue_file "$ISSUES"
 
-    for base in /data/media/0 /sdcard /storage/emulated/0; do
-        [ -d "$base" ] || continue
-        d="$base/x663-logs"
-        mkdir -p "$d" 2>/dev/null || continue
-        : > "$d/.x663-write-test" 2>/dev/null || continue
-        rm -f "$d/.x663-write-test" 2>/dev/null
-        echo "$d"
-        return 0
-    done
-
-    return 1
-}
-
-rm -rf "$DST" 2>/dev/null
-mkdir -p "$DST" 2>/dev/null
-chmod 0777 "$DST" 2>/dev/null
-
-cp -af "$SRC"/. "$DST"/ 2>/dev/null
-
-cp -af /data/tombstones "$DST"/tombstones 2>/dev/null
-cp -af /data/anr "$DST"/anr 2>/dev/null
-
-/system/bin/logcat -b all -d -v threadtime > "$DST/logcat-bootcompleted.txt" 2>&1
-dmesg > "$DST/dmesg-bootcompleted.txt" 2>&1
-getprop > "$DST/getprop-bootcompleted.txt" 2>&1
-ps -A -T -Z > "$DST/ps-bootcompleted.txt" 2>&1
-cat /proc/bootprof > "$DST/bootprof-bootcompleted.txt" 2>&1
-mount > "$DST/mount-bootcompleted.txt" 2>&1
-df -h > "$DST/df-bootcompleted.txt" 2>&1
-timeout 30 dumpsys activity activities > "$DST/dumpsys-activity.txt" 2>&1
-timeout 30 dumpsys window windows > "$DST/dumpsys-window.txt" 2>&1
-
-restorecon -R "$DST" 2>/dev/null
-chmod -R 0777 "$DST" 2>/dev/null
-
-settings put global development_settings_enabled 1 2>/dev/null
-settings put global adb_enabled 1 2>/dev/null
-
-date > "$SRC/boot_completed" 2>/dev/null
-
-EXT="$(find_ext)"
-if [ -n "$EXT" ]; then
-    mkdir -p "$EXT/report" "$EXT/metadata" 2>/dev/null
-    cp -af "$DST"/. "$EXT/report"/ 2>/dev/null
-    cp -af "$SRC"/. "$EXT/metadata"/ 2>/dev/null
-    date > "$EXT/boot_completed" 2>/dev/null
-    restorecon -R "$EXT" 2>/dev/null
-    chmod -R 0777 "$EXT" 2>/dev/null
-    sync
+COMPLETED_AT=$(iso_now)
+write_kv "$STATE/completed" \
+    "attempt=$X663_ATTEMPT boot_id=$X663_BOOT_ID completed=$COMPLETED_AT" 2>/dev/null || true
+write_kv "$DIR/completed.txt" \
+    "attempt=$X663_ATTEMPT" \
+    "boot_id=$X663_BOOT_ID" \
+    "completed=$COMPLETED_AT" 2>/dev/null || true
+EARLY_ATTEMPT_DIR="$EARLY_BASE/early/$(printf '%04d' "$X663_ATTEMPT")"
+if [ -d "$EARLY_ATTEMPT_DIR" ]; then
+    write_kv "$EARLY_ATTEMPT_DIR/completed.txt" \
+        "attempt=$X663_ATTEMPT" \
+        "boot_id=$X663_BOOT_ID" \
+        "completed=$COMPLETED_AT" 2>/dev/null || true
 fi
+
+capture_cmd "$DIR/report-logcat.txt" logcat -b all -d -v threadtime
+capture_dmesg "$DIR/report-dmesg.txt"
+capture_getprop "$DIR/report-getprop.txt"
+capture_cmd "$DIR/report-ps.txt" ps -A -T -Z
+capture_file "$ROOT/proc/mounts" "$DIR/report-mounts.txt"
+capture_cmd "$DIR/report-df.txt" df -k
+capture_selinux "$DIR/report-selinux.txt"
+capture_avc "$DIR/report-avc.txt"
+capture_file "$ROOT/proc/bootprof" "$DIR/report-bootprof.txt"
+capture_file "$ROOT/proc/uptime" "$DIR/report-uptime.txt"
+
+if [ ! -d "$EARLY_ATTEMPT_DIR/pstore" ] || [ -f "$EARLY_ATTEMPT_DIR/pstore.absent" ]; then
+    capture_pstore "$DIR/pstore"
+fi
+
+write_kv "$DIR/report.txt" \
+    "attempt=$X663_ATTEMPT" \
+    "boot_id=$X663_BOOT_ID" \
+    "completed=$COMPLETED_AT" \
+    "bootreason=$(prop ro.boot.bootreason)" \
+    "verifiedbootstate=$(prop ro.boot.verifiedbootstate)" \
+    "veritymode=$(prop ro.boot.veritymode)" \
+    "slot=$(prop ro.boot.slot_suffix)" \
+    "free_data_kb=$(free_kb "$LOG_BASE")" \
+    "free_metadata_kb=$(free_kb "$EARLY_BASE")" \
+    "primary=$LOG_BASE" \
+    "early=$EARLY_BASE" || true
+
+rotate_dirs "$LOG_BASE" 'attempt-*' "$KEEP_ATTEMPTS" "$BUDGET_KB" "$DIR"
+rotate_dirs "$EARLY_BASE/early" '[0-9][0-9][0-9][0-9]' "$EARLY_KEEP" "$EARLY_BUDGET_KB" ""
+
+: > "$LOG_BASE/.mirror-now" 2>/dev/null
+secure_file "$LOG_BASE/.mirror-now"
+write_kv "$STATE/stage" "boot-completed $COMPLETED_AT" 2>/dev/null || true
+log_kmsg "report attempt=$X663_ATTEMPT boot_id=$X663_BOOT_ID completed=$COMPLETED_AT"
+exit 0
