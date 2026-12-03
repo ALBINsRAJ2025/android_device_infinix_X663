@@ -1,0 +1,910 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import time
+from datetime import datetime, timezone
+
+VERSION = "1.0"
+EXIT_OK = 0
+EXIT_USAGE = 2
+EXIT_NODEV = 3
+EXIT_MULTI = 4
+EXIT_FAIL = 5
+EXIT_INTERRUPT = 130
+
+RECOVERY_PATHS = (
+    "/tmp/recovery.log",
+    "/cache/recovery/last_log",
+    "/cache/recovery/last_install",
+    "/cache/recovery/last_kmsg",
+    "/proc/last_kmsg",
+)
+
+
+class CollectorError(Exception):
+    def __init__(self, message, code=EXIT_FAIL):
+        super().__init__(message)
+        self.code = code
+
+
+def utc_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def stamp():
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def human_bytes(value):
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if value < 1024.0 or unit == "GiB":
+            return "%.1f %s" % (value, unit)
+        value /= 1024.0
+
+
+def unique_dir(base, name):
+    path = os.path.join(base, name)
+    if not os.path.exists(path):
+        return path
+    index = 2
+    while True:
+        candidate = os.path.join(base, "%s-%d" % (name, index))
+        if not os.path.exists(candidate):
+            return candidate
+        index += 1
+
+
+class Capture:
+    def __init__(self, base, mode, serial, host):
+        self.mode = mode
+        self.serial = serial
+        self.dir = unique_dir(base, "%s-%s" % (mode, stamp()))
+        os.makedirs(self.dir, mode=0o700, exist_ok=False)
+        os.chmod(self.dir, 0o700)
+        self.meta = {
+            "tool": "x663-collect",
+            "version": VERSION,
+            "mode": mode,
+            "serial": serial,
+            "host": host,
+            "started": utc_now(),
+            "finished": None,
+            "interrupted": False,
+            "counts": {},
+            "scope": [],
+            "sessions": [],
+            "notes": [],
+        }
+        self.commands = 0
+        self.errors = 0
+        self.warnings = 0
+        self.issue_path = self.path("issues.log")
+        self.command_path = self.path("commands.log")
+        for path in (self.issue_path, self.command_path):
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write("")
+            os.chmod(path, 0o600)
+
+    def path(self, *parts):
+        return os.path.join(self.dir, *parts)
+
+    def mkdir(self, *parts):
+        path = self.path(*parts)
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        os.chmod(path, 0o700)
+        return path
+
+    def write(self, name, data, mode=0o600):
+        if isinstance(data, str):
+            data = data.encode("utf-8", "replace")
+        target = self.path(name)
+        parent = os.path.dirname(target)
+        if parent:
+            os.makedirs(parent, mode=0o700, exist_ok=True)
+        tmp = target + ".tmp"
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, target)
+        return target
+
+    def append(self, name, text):
+        with open(self.path(name), "a", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+
+    def issue(self, level, message):
+        line = "%s %s %s\n" % (utc_now(), level, message)
+        self.append("issues.log", line)
+        if level == "ERROR":
+            self.errors += 1
+        elif level == "WARN":
+            self.warnings += 1
+        print(line.rstrip(), file=sys.stderr)
+
+    def warn(self, message):
+        self.issue("WARN", message)
+
+    def error(self, message):
+        self.issue("ERROR", message)
+
+    def record(self, argv, code, seconds, note=""):
+        self.commands += 1
+        text = "%s code=%s seconds=%.2f argv=%s%s\n" % (
+            utc_now(), code, seconds, " ".join(argv), (" note=" + note) if note else "")
+        self.append("commands.log", text)
+
+    def update_meta(self, **values):
+        self.meta.update(values)
+        self.write("metadata.json", json.dumps(self.meta, indent=2, sort_keys=True) + "\n")
+
+    def finalize(self, archive=False):
+        self.meta["finished"] = utc_now()
+        self.meta["counts"] = {
+            "commands": self.commands,
+            "errors": self.errors,
+            "warnings": self.warnings,
+        }
+        self.update_meta()
+        files = []
+        total = 0
+        for root, _dirs, names in os.walk(self.dir):
+            for name in sorted(names):
+                full = os.path.join(root, name)
+                if full.endswith("manifest.sha256") or full.endswith(".tar.gz"):
+                    continue
+                rel = os.path.relpath(full, self.dir)
+                digest = hashlib.sha256()
+                with open(full, "rb") as handle:
+                    for chunk in iter(lambda: handle.read(1 << 20), b""):
+                        digest.update(chunk)
+                size = os.path.getsize(full)
+                total += size
+                files.append((digest.hexdigest(), rel, size))
+        files.sort(key=lambda item: item[1])
+        absent = sum(1 for _digest, rel, _size in files if rel.endswith(".absent"))
+        failed = sum(1 for _digest, rel, _size in files if rel.endswith(".failed"))
+        lines = ["%s  %s\n" % (digest, rel) for digest, rel, _size in files]
+        self.write("manifest.sha256", "".join(lines))
+        self.write("manifest.summary", "\n".join([
+            "files=%d" % len(files),
+            "bytes=%d" % total,
+            "human=%s" % human_bytes(total),
+            "absent_markers=%d" % absent,
+            "failed_markers=%d" % failed,
+            "manifest_algorithm=sha256",
+            "",
+        ]))
+        result = {"dir": self.dir, "files": len(files), "bytes": total, "archive": None}
+        if archive:
+            result["archive"] = self.make_archive()
+            digest = hashlib.sha256()
+            with open(result["archive"], "rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+            result["archive_sha256"] = digest.hexdigest()
+        return result
+
+    def make_archive(self):
+        target = self.dir + ".tar.gz"
+        if os.path.exists(target):
+            target = self.dir + "-" + stamp() + ".tar.gz"
+        with tarfile.open(target, "w:gz") as tar:
+            tar.add(self.dir, arcname=os.path.basename(self.dir))
+        os.chmod(target, 0o600)
+        return target
+
+
+class NullCapture:
+    def record(self, *_args, **_kwargs):
+        return None
+
+    def warn(self, *_args, **_kwargs):
+        return None
+
+    def error(self, *_args, **_kwargs):
+        return None
+
+
+class Runner:
+    def __init__(self, adb, serial, capture, timeout):
+        self.adb = adb
+        self.serial = serial
+        self.capture = capture
+        self.timeout = timeout
+        self.stop = False
+
+    def base(self):
+        return [self.adb] + (["-s", self.serial] if self.serial else [])
+
+    def exec(self, argv, timeout=None):
+        limit = timeout or self.timeout
+        started = time.monotonic()
+        try:
+            proc = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=limit)
+            code, out, err = proc.returncode, proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired as exc:
+            code = 124
+            out = exc.stdout or b""
+            err = (exc.stderr or b"") + ("\ntimeout after %ss\n" % limit).encode()
+            self.capture.error("command_timeout %ss: %s" % (limit, " ".join(argv)))
+        except FileNotFoundError:
+            raise CollectorError("adb not found: %s (set X663_ADB or --adb)" % argv[0])
+        except OSError as exc:
+            code, out, err = 127, b"", str(exc).encode()
+        elapsed = time.monotonic() - started
+        self.capture.record(argv, code, elapsed)
+        return code, out, err, elapsed
+
+    def devices(self):
+        code, out, err, _seconds = self.exec(self.base() + ["devices", "-l"], timeout=min(30, self.timeout))
+        if code != 0:
+            self.capture.warn("adb_devices_failed code=%s %s" % (code, err.decode("utf-8", "replace").strip()[:200]))
+            return []
+        result = []
+        for line in out.decode("utf-8", "replace").splitlines():
+            line = line.strip()
+            if not line or line.startswith("List of devices") or line.startswith("*"):
+                continue
+            parts = line.split()
+            if len(parts) < 2:
+                continue
+            entry = {"serial": parts[0], "state": parts[1], "raw": line}
+            for token in parts[2:]:
+                if ":" in token:
+                    key, value = token.split(":", 1)
+                    entry[key] = value
+            result.append(entry)
+        return result
+
+    def shell(self, command, name, timeout=None, optional=False, absent_ok=False):
+        code, out, err, _seconds = self.exec(self.base() + ["shell", command], timeout=timeout)
+        if code == 0:
+            self.capture.write(name, out)
+            return True
+        text = (err or out).decode("utf-8", "replace")
+        lowered = text.lower()
+        if absent_ok and ("no such file" in lowered or "not found" in lowered or "does not exist" in lowered):
+            self.capture.write(name + ".absent", text)
+            return False
+        self.capture.write(name + ".failed", text)
+        if optional:
+            self.capture.warn("optional_command_failed %s code=%s" % (name, code))
+        else:
+            self.capture.error("command_failed %s code=%s" % (name, code))
+        return False
+
+    def pull(self, remote, local, timeout=None, optional=True):
+        code, out, err, _seconds = self.exec(self.base() + ["pull", remote, self.capture.path(local)], timeout=timeout)
+        if code == 0:
+            return True
+        text = (err or out).decode("utf-8", "replace")
+        self.capture.write(local + ".pull-failed", text)
+        if optional:
+            self.capture.warn("pull_failed %s" % remote)
+        else:
+            self.capture.error("pull_failed %s" % remote)
+        return False
+
+    def call(self, argv, timeout=None):
+        return self.exec(self.base() + argv, timeout=timeout)
+
+
+def select_device(devices, want):
+    if want:
+        for entry in devices:
+            if entry["serial"] == want:
+                if entry["state"] != "device":
+                    raise CollectorError("device %s is %s" % (want, entry["state"]), EXIT_NODEV)
+                return entry
+        raise CollectorError("serial %s is not attached" % want, EXIT_NODEV)
+    usable = [entry for entry in devices if entry["state"] == "device"]
+    if not usable:
+        detail = ", ".join("%s=%s" % (entry["serial"], entry["state"]) for entry in devices) or "no devices"
+        raise CollectorError("no usable device (%s)" % detail, EXIT_NODEV)
+    if len(usable) > 1:
+        detail = ", ".join(entry["serial"] for entry in usable)
+        raise CollectorError("multiple devices attached (%s); pass --serial" % detail, EXIT_MULTI)
+    return usable[0]
+
+
+def pick_quiet(devices, want):
+    try:
+        return select_device(devices, want)
+    except CollectorError:
+        return None
+
+
+def shell_value(runner, command, timeout=20):
+    code, out, _err, _seconds = runner.exec(runner.base() + ["shell", command], timeout=timeout)
+    if code != 0:
+        return None
+    return out.decode("utf-8", "replace").strip()
+
+
+def write_scope(capture, lines):
+    capture.write("capture-scope.txt", "\n".join(lines) + "\n")
+    capture.meta["scope"] = list(lines)
+
+
+def boot_key(runner):
+    boot_id = shell_value(runner, "cat /proc/sys/kernel/random/boot_id")
+    uptime = shell_value(runner, "cat /proc/uptime")
+    return (boot_id, uptime)
+
+
+def describe_device(runner):
+    return {
+        "shell_id": shell_value(runner, "id"),
+        "boot_id": shell_value(runner, "cat /proc/sys/kernel/random/boot_id"),
+        "uptime": shell_value(runner, "cat /proc/uptime"),
+        "bootreason": shell_value(runner, "getprop ro.boot.bootreason"),
+        "bootmode": shell_value(runner, "getprop ro.bootmode"),
+        "boot_completed": shell_value(runner, "getprop sys.boot_completed"),
+        "fingerprint": shell_value(runner, "getprop ro.build.fingerprint"),
+        "hardware": shell_value(runner, "getprop ro.hardware"),
+        "variant": shell_value(runner, "getprop ro.build.type"),
+    }
+
+
+BOOT_COMMANDS = (
+    ("getprop", "getprop.txt", 60, False),
+    ("getprop | grep '^\\[ro.boot'", "boot-properties.txt", 30, True),
+    ("getprop ro.build.fingerprint", "build-fingerprint.txt", 20, True),
+    ("getprop sys.boot_completed", "boot-completed.txt", 20, True),
+    ("cat /proc/version", "kernel-version.txt", 20, True),
+    ("uname -a", "uname.txt", 20, True),
+    ("cat /proc/cmdline", "kernel-cmdline.txt", 20, True),
+    ("cat /proc/sys/kernel/random/boot_id", "boot-id.txt", 20, True),
+    ("cat /proc/uptime", "uptime.txt", 20, True),
+    ("cat /proc/bootprof", "bootprof.txt", 20, True),
+    ("cat /proc/mounts", "mounts.txt", 20, True),
+    ("df -h", "df.txt", 30, True),
+    ("getenforce", "selinux-enforce.txt", 20, True),
+    ("cat /sys/fs/selinux/enforce", "selinux-sysfs-enforce.txt", 20, True),
+    ("ps -A -T -Z", "ps.txt", 60, True),
+    ("cat /proc/meminfo", "meminfo.txt", 20, True),
+    ("cat /proc/pressure/memory", "psi-memory.txt", 20, True),
+    ("service list", "services.txt", 60, True),
+    ("dumpsys -l", "dumpsys-list.txt", 60, True),
+    ("lshal", "hal.txt", 90, True),
+    ("dmesg", "dmesg.txt", 90, False),
+    ("logcat -b all -d -v threadtime", "logcat-all.txt", 180, False),
+    ("logcat -b crash -d -v threadtime", "logcat-crash.txt", 90, True),
+    ("logcat -b kernel -d -v threadtime", "logcat-kernel.txt", 90, True),
+    ("ls -l /data/tombstones", "tombstones-list.txt", 30, True),
+    ("ls -l /data/anr", "anr-list.txt", 30, True),
+    ("ls -l /sys/fs/pstore", "pstore-list.txt", 30, True),
+    ("ls -l /data/vendor/wifi/wlan_logs 2>/dev/null", "wlan-logs-list.txt", 20, True),
+)
+
+
+def write_avc(capture, prefix):
+    lines = []
+    for name in ("dmesg.txt", "logcat-all.txt", "logcat-kernel.txt", "logcat-crash.txt"):
+        path = capture.path(prefix, name)
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if "avc:" in line and "denied" in line:
+                    lines.append(line.rstrip("\n"))
+    capture.write(os.path.join(prefix, "avc-denials.txt"),
+                  ("\n".join(lines) + "\n") if lines else "")
+
+
+def collect_pstore(runner, capture, prefix):
+    pstore_list = capture.path(prefix, "pstore-list.txt")
+    if not os.path.exists(pstore_list):
+        return
+    capture.mkdir(prefix, "pstore")
+    with open(pstore_list, encoding="utf-8", errors="replace") as handle:
+        for line in handle.read().splitlines():
+            parts = line.split()
+            if not parts:
+                continue
+            name = parts[-1]
+            if name in (".", ".."):
+                continue
+            runner.shell("cat /sys/fs/pstore/%s" % name, os.path.join(prefix, "pstore", name + ".txt"),
+                         timeout=60, optional=True, absent_ok=True)
+
+
+def collect_snapshot(runner, capture, prefix, bugreport=False, root=False):
+    capture.mkdir(prefix)
+    info = describe_device(runner)
+    capture.write(os.path.join(prefix, "device.json"), json.dumps(info, indent=2, sort_keys=True) + "\n")
+    for command, name, timeout, optional in BOOT_COMMANDS:
+        runner.shell(command, os.path.join(prefix, name), timeout=timeout, optional=optional, absent_ok=True)
+    write_avc(capture, prefix)
+    if root:
+        runner.shell("cat /proc/last_kmsg", os.path.join(prefix, "last-kmsg.txt"), timeout=60, optional=True, absent_ok=True)
+    collect_pstore(runner, capture, prefix)
+    if bugreport:
+        take_bugreport(runner, capture)
+    return info
+
+
+def take_bugreport(runner, capture):
+    capture.mkdir("bugreport")
+    code, out, err, _seconds = runner.exec(
+        runner.base() + ["bugreport", capture.path("bugreport")], timeout=max(900, runner.timeout))
+    text = (out or b"") + (err or b"")
+    capture.write("bugreport/bugreport.status", "code=%s\n%s\n" % (code, text.decode("utf-8", "replace")[-4000:]))
+    if code != 0:
+        capture.error("bugreport_failed code=%s" % code)
+    else:
+        capture.meta["notes"].append("bugreport captured")
+    return code == 0
+
+
+def try_root(runner, capture):
+    info = describe_device(runner)
+    shell_id = info.get("shell_id") or ""
+    capture.write("access.json", json.dumps({"shell_id": shell_id, "requested_root": True}, indent=2) + "\n")
+    if shell_id.startswith("uid=0"):
+        capture.meta["notes"].append("adbd already root")
+        return True
+    debug_build = shell_value(runner, "getprop ro.debuggable")
+    if debug_build != "1":
+        capture.warn("root_unavailable ro.debuggable=%s" % debug_build)
+        return False
+    code, out, err, _seconds = runner.exec(runner.base() + ["root"], timeout=60)
+    capture.write("root-attempt.txt", (out or b"") + (err or b""))
+    if code != 0:
+        capture.warn("adb_root_failed code=%s" % code)
+        return False
+    runner.exec(runner.base() + ["wait-for-device"], timeout=120)
+    after = shell_value(runner, "id") or ""
+    capture.meta["notes"].append("adb_root=%s" % ("ok" if after.startswith("uid=0") else "not-root"))
+    return after.startswith("uid=0")
+
+
+def collect_root_evidence(runner, capture):
+    runner.shell("ls -l /data/tombstones", "root-tombstones-list.txt", timeout=30, optional=True)
+    runner.shell("ls -l /data/anr", "root-anr-list.txt", timeout=30, optional=True)
+    for source, name in (("/data/tombstones", "tombstones"), ("/data/anr", "anr")):
+        listing = shell_value(runner, "ls %s" % source, timeout=30)
+        if not listing:
+            capture.warn("absent_or_unreadable %s" % source)
+            continue
+        capture.mkdir(name)
+        for entry in listing.split():
+            if entry in (".", ".."):
+                continue
+            target = os.path.join(name, entry)
+            if not runner.pull("%s/%s" % (source, entry), target, timeout=180, optional=True):
+                continue
+            try:
+                if os.path.getsize(capture.path(target)) > 20 * 1024 * 1024:
+                    os.unlink(capture.path(target))
+                    capture.warn("skipped_large %s/%s" % (source, entry))
+            except OSError:
+                pass
+
+
+def mode_booted(args):
+    host = os.uname().nodename
+    probe = Runner(args.adb, args.serial, NullCapture(), args.timeout)
+    device = select_device(probe.devices(), args.serial)
+    capture = Capture(args.output, "booted", device["serial"], host)
+    args.capture = capture
+    runner = Runner(args.adb, device["serial"], capture, args.timeout)
+    capture.write("device.txt", device["raw"] + "\n")
+    write_scope(capture, [
+        "mode=booted",
+        "collected_from=a live adb connection",
+        "not_collected=anything before adbd started, and any buffer the kernel or logd already dropped",
+        "kernel_logs=only what dmesg still holds at capture time",
+        "pstore=only what /sys/fs/pstore still holds",
+    ])
+    capture.update_meta(state="running", device=device)
+    root = try_root(runner, capture)
+    collect_snapshot(runner, capture, "snapshot", bugreport=args.bugreport, root=root)
+    if root:
+        collect_root_evidence(runner, capture)
+    else:
+        capture.warn("root_only_evidence_skipped tombstones anr pstore last_kmsg")
+    capture.update_meta(state="complete")
+    return capture, runner.stop
+
+
+def wait_for_recovery(runner, capture, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        devices = runner.devices()
+        entry = pick_quiet(devices, runner.serial)
+        if entry:
+            runner.serial = entry["serial"]
+            marker = shell_value(runner, "test -f /tmp/recovery.log && echo yes")
+            state = shell_value(runner, "getprop ro.bootmode") or ""
+            if marker == "yes" or "recovery" in state.lower():
+                return entry
+        remaining = max(0.05, deadline - time.monotonic())
+        time.sleep(min(1.0, remaining))
+    return None
+
+
+def collect_recovery(runner, capture):
+    capture.mkdir("recovery")
+    runner.shell("getprop", "recovery/getprop.txt", timeout=30, optional=True)
+    runner.shell("cat /proc/cmdline", "recovery/kernel-cmdline.txt", timeout=20, optional=True)
+    runner.shell("dmesg", "recovery/dmesg.txt", timeout=60, optional=True)
+    runner.shell("cat /proc/mounts", "recovery/mounts.txt", timeout=20, optional=True)
+    runner.shell("df -h", "recovery/df.txt", timeout=20, optional=True)
+    runner.shell("ls -l /sys/fs/pstore", "recovery/pstore-list.txt", timeout=20, optional=True, absent_ok=True)
+    collect_pstore(runner, capture, "recovery")
+    found = []
+    for remote in RECOVERY_PATHS:
+        exists = shell_value(runner, "test -e %s && echo yes" % remote) == "yes"
+        name = "recovery/" + remote.strip("/").replace("/", "_")
+        if not exists:
+            capture.write(name + ".absent", "absent: %s\n" % remote)
+            capture.meta.setdefault("notes", []).append("absent %s" % remote)
+            found.append((remote, False))
+            continue
+        runner.shell("cat %s" % remote, name, timeout=120, optional=True)
+        found.append((remote, True))
+    capture.write("recovery/paths.json", json.dumps([{"path": p, "present": ok} for p, ok in found], indent=2) + "\n")
+    return found
+
+
+def mode_splash(args):
+    host = os.uname().nodename
+    probe = Runner(args.adb, args.serial, NullCapture(), args.timeout)
+    devices = probe.devices()
+    usable = [item for item in devices if item["state"] == "device"]
+    entry = select_device(devices, args.serial) if usable or args.serial else None
+    serial = entry["serial"] if entry else args.serial
+    capture = Capture(args.output, "splash", serial or "none", host)
+    args.capture = capture
+    runner = Runner(args.adb, serial, capture, args.timeout)
+    write_scope(capture, [
+        "mode=splash",
+        "pre_reboot=only what the live device exposes before the reboot",
+        "recovery=only the paths that exist after recovery adb comes up",
+        "not_collected=kernel output between the reboot and the recovery adb connection",
+    ])
+    capture.update_meta(state="running")
+    if entry:
+        capture.write("device.txt", entry["raw"] + "\n")
+        print("device %s is %s; taking the pre-reboot snapshot" % (entry["serial"], entry["state"]))
+        collect_snapshot(runner, capture, "pre-reboot", bugreport=False, root=False)
+        capture.update_meta(state="pre-reboot-captured")
+        if args.yes:
+            answer = "yes"
+        else:
+            try:
+                answer = input("Reboot %s into recovery now? [y/N] " % entry["serial"])
+            except EOFError:
+                answer = "no"
+        if answer.strip().lower() not in ("y", "yes"):
+            capture.update_meta(state="reboot-declined")
+            print("no reboot performed; the pre-reboot snapshot is kept")
+            return capture, runner.stop
+        print("rebooting into recovery")
+        code, out, err, _seconds = runner.call(["reboot", "recovery"], timeout=30)
+        capture.write("reboot-command.txt", (out or b"") + (err or b"") + ("code=%s\n" % code).encode())
+        if code != 0:
+            capture.error("reboot_recovery_failed code=%s" % code)
+    else:
+        print("no adb device is attached.")
+        print("1. power the phone off completely")
+        print("2. hold Volume Down and press Power, keep holding until the screen changes")
+        print("   if the bootloader or fastboot appears instead, repeat with Volume Up")
+        print("   the key combination is device specific and is not verified by this tool")
+        print("3. select Recovery in the boot menu, or let Lineage Recovery start")
+        print("waiting up to %s seconds for recovery adb" % args.wait)
+        capture.update_meta(state="waiting-for-recovery")
+    print("waiting for recovery adb, up to %s seconds" % args.wait)
+    found_entry = wait_for_recovery(runner, capture, args.wait)
+    if not found_entry:
+        capture.update_meta(state="recovery-not-detected")
+        capture.warn("recovery_adb_not_detected after %ss" % args.wait)
+        return capture, runner.stop
+    capture.write("recovery-device.txt", found_entry["raw"] + "\n")
+    runner.serial = found_entry["serial"]
+    found = collect_recovery(runner, capture)
+    present = [p for p, ok in found if ok]
+    capture.update_meta(state="recovery-captured", recovery_paths_present=present)
+    return capture, runner.stop
+
+
+def capture_boot_contact(runner, capture, session_dir, index):
+    capture.mkdir(session_dir)
+    info = describe_device(runner)
+    capture.write(os.path.join(session_dir, "device.json"), json.dumps(info, indent=2, sort_keys=True) + "\n")
+    capture.append("sessions.jsonl", json.dumps({"session": index, "at": utc_now(), "device": info}) + "\n")
+    runner.shell("getprop", os.path.join(session_dir, "getprop.txt"), timeout=60, optional=False, absent_ok=True)
+    runner.shell("dmesg", os.path.join(session_dir, "dmesg.txt"), timeout=90, optional=True, absent_ok=True)
+    runner.shell("logcat -b all -d -v threadtime", os.path.join(session_dir, "logcat-all.txt"), timeout=180, optional=False)
+    runner.shell("logcat -b crash -d -v threadtime", os.path.join(session_dir, "logcat-crash.txt"), timeout=90, optional=True)
+    runner.shell("cat /proc/mounts", os.path.join(session_dir, "mounts.txt"), timeout=20, optional=True, absent_ok=True)
+    runner.shell("df -h", os.path.join(session_dir, "df.txt"), timeout=30, optional=True, absent_ok=True)
+    runner.shell("getenforce", os.path.join(session_dir, "selinux-enforce.txt"), timeout=20, optional=True, absent_ok=True)
+    runner.shell("cat /proc/bootprof", os.path.join(session_dir, "bootprof.txt"), timeout=20, optional=True, absent_ok=True)
+    runner.shell("ls -l /sys/fs/pstore", os.path.join(session_dir, "pstore-list.txt"), timeout=20, optional=True, absent_ok=True)
+    collect_pstore(runner, capture, session_dir)
+    write_avc(capture, session_dir)
+    return info
+
+
+def mode_bootloop(args):
+    host = os.uname().nodename
+    capture = Capture(args.output, "bootloop", args.serial or "auto", host)
+    args.capture = capture
+    runner = Runner(args.adb, args.serial, capture, args.timeout)
+    write_scope(capture, [
+        "mode=bootloop",
+        "collected_from=each new adb connection, until adb or the kernel drops the buffer",
+        "not_collected=the kernel and init output before adbd started, and the window between a disconnect and the next connection",
+        "each_boot=one session-NN directory, never overwritten",
+        "pstore=only what survives in /sys/fs/pstore at the moment of capture",
+    ])
+    capture.update_meta(state="monitoring", poll_seconds=args.poll)
+    print("monitoring adb, poll=%ss timeout=%ss, Ctrl+C stops cleanly" % (args.poll, args.timeout))
+    sessions = 0
+    connected = False
+    current_key = None
+    session_dir = None
+    deadline = None
+    if args.duration and args.duration > 0:
+        deadline = time.monotonic() + args.duration
+    try:
+        while not runner.stop:
+            if deadline and time.monotonic() > deadline:
+                capture.warn("duration_reached %ss" % args.duration)
+                break
+            devices = runner.devices()
+            usable = [item for item in devices if item["state"] == "device"]
+            if not args.serial and len(usable) > 1:
+                raise CollectorError(
+                    "multiple devices attached (%s); pass --serial" % ", ".join(item["serial"] for item in usable),
+                    EXIT_MULTI)
+            entry = pick_quiet(devices, args.serial)
+            if not entry:
+                if connected:
+                    capture.warn("disconnected from %s" % (args.serial or "the device"))
+                    capture.update_meta(state="disconnected", session_count=sessions)
+                connected = False
+                current_key = None
+                time.sleep(args.poll)
+                continue
+            if entry["serial"] != runner.serial:
+                runner.serial = entry["serial"]
+                capture.update_meta(serial=entry["serial"], state="connected")
+            key = boot_key(runner)
+            if not connected or key != current_key:
+                sessions += 1
+                session_dir = "session-%02d-%s" % (sessions, stamp())
+                print("new boot session %s (boot_id=%s)" % (session_dir, key[0]))
+                capture_boot_contact(runner, capture, session_dir, sessions)
+                capture.meta["sessions"].append({"index": sessions, "dir": session_dir, "boot_id": key[0], "uptime": key[1]})
+                capture.update_meta(session_count=sessions, state="connected")
+                connected = True
+                current_key = key
+            else:
+                completed = shell_value(runner, "getprop sys.boot_completed", timeout=10)
+                if completed == "1" and not os.path.exists(capture.path(session_dir, "boot-completed.txt")):
+                    capture.write(os.path.join(session_dir, "boot-completed.txt"), "1\n")
+                    capture.append("sessions.jsonl", json.dumps({"session": sessions, "at": utc_now(), "event": "boot_completed"}) + "\n")
+                    runner.shell("logcat -b all -d -v threadtime", os.path.join(session_dir, "logcat-boot-completed.txt"), timeout=180, optional=True)
+            time.sleep(args.poll)
+    except KeyboardInterrupt:
+        runner.stop = True
+        capture.meta["interrupted"] = True
+        capture.update_meta(state="interrupted")
+        capture.warn("interrupted_by_user")
+    return capture, runner.stop
+
+
+def paired_archives(path):
+    base = os.path.dirname(path)
+    name = os.path.basename(path)
+    found = []
+    exact = path + ".tar.gz"
+    if os.path.exists(exact):
+        found.append(exact)
+    pattern = re.compile(r"^%s-\d{8}-\d{6}\.tar\.gz$" % re.escape(name))
+    try:
+        for entry in os.listdir(base):
+            if pattern.match(entry):
+                found.append(os.path.join(base, entry))
+    except OSError:
+        pass
+    return sorted(set(found))
+
+
+def cleanup(args):
+    if args.keep < 0 or (args.older_than_days is not None and args.older_than_days < 0):
+        print("error: --keep and --older-than must not be negative", file=sys.stderr)
+        return EXIT_USAGE
+    base = args.output
+    if not os.path.isdir(base):
+        print("nothing to clean: %s does not exist" % base)
+        return EXIT_OK
+    entries = []
+    for name in sorted(os.listdir(base)):
+        path = os.path.join(base, name)
+        if not os.path.isdir(path):
+            continue
+        if not re.match(r"^(bootloop|splash|booted)-", name):
+            continue
+        entries.append((os.path.getmtime(path), path))
+    entries.sort(reverse=True)
+    doomed = []
+    for index, (mtime, path) in enumerate(entries):
+        if index < args.keep:
+            continue
+        if args.older_than_days is not None:
+            age_days = (time.time() - mtime) / 86400.0
+            if age_days < args.older_than_days:
+                continue
+        doomed.append(path)
+    if not doomed:
+        print("nothing matches keep=%s older-than=%s" % (args.keep, args.older_than_days))
+        return EXIT_OK
+    total = 0
+    for path in doomed:
+        size = 0
+        for root, _dirs, names in os.walk(path):
+            for name in names:
+                try:
+                    size += os.path.getsize(os.path.join(root, name))
+                except OSError:
+                    pass
+        archives = paired_archives(path)
+        for archive in archives:
+            try:
+                size += os.path.getsize(archive)
+            except OSError:
+                pass
+        total += size
+        print("%s  %s%s" % (human_bytes(size), path, " (+%d archive)" % len(archives) if archives else ""))
+    print("%d capture(s), %s total" % (len(doomed), human_bytes(total)))
+    if not args.yes:
+        print("dry run; pass --yes to delete these captures")
+        return EXIT_OK
+    for path in doomed:
+        try:
+            shutil.rmtree(path, ignore_errors=False)
+            for archive in paired_archives(path):
+                os.unlink(archive)
+        except OSError as exc:
+            print("error: cannot remove %s: %s" % (path, exc), file=sys.stderr)
+            return EXIT_FAIL
+        print("removed %s" % path)
+    return EXIT_OK
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="x663-collect",
+        description="Host-side adb collector for the Infinix X663.",
+        epilog="modes: bootloop monitors reconnects, splash captures before and inside recovery, booted takes a full snapshot")
+    parser.add_argument("--adb", default=os.environ.get("X663_ADB") or shutil.which("adb") or "adb")
+    parser.add_argument("-s", "--serial", default=os.environ.get("X663_SERIAL"))
+    parser.add_argument("-o", "--output", default=os.environ.get("X663_CAPTURE_DIR") or os.path.join(os.getcwd(), "x663-captures"))
+    parser.add_argument("--timeout", type=int, default=int(os.environ.get("X663_TIMEOUT", "120")))
+    parser.add_argument("--version", action="version", version="x663-collect " + VERSION)
+    sub = parser.add_subparsers(dest="mode")
+
+    bootloop = sub.add_parser("bootloop", help="follow reboots and capture one folder per boot")
+    bootloop.add_argument("--poll", type=float, default=1.0, help="seconds between adb device checks")
+    bootloop.add_argument("--duration", type=int, default=0, help="stop after N seconds, 0 means until Ctrl+C")
+    bootloop.add_argument("--archive", action="store_true", help="also write capture.tar.gz")
+
+    splash = sub.add_parser("splash", help="capture before a reboot and inside Lineage Recovery")
+    splash.add_argument("--wait", type=int, default=300, help="seconds to wait for recovery adb")
+    splash.add_argument("--yes", action="store_true", help="reboot without asking")
+    splash.add_argument("--archive", action="store_true", help="also write capture.tar.gz")
+
+    booted = sub.add_parser("booted", help="full snapshot of a booted device")
+    booted.add_argument("--bugreport", action="store_true", help="also take one adb bugreport")
+    booted.add_argument("--archive", action="store_true", help="also write capture.tar.gz")
+
+    clean = sub.add_parser("cleanup", help="list or delete old captures, never runs by itself")
+    clean.add_argument("--keep", type=int, default=0, help="keep the newest N captures")
+    clean.add_argument("--older-than", dest="older_than_days", type=float, default=None, help="only captures older than N days")
+    clean.add_argument("--yes", action="store_true", help="delete without confirmation")
+
+    return parser
+
+
+def main(argv):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.mode:
+        parser.print_help()
+        return EXIT_USAGE
+
+    def handler(signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGINT, handler)
+    signal.signal(signal.SIGTERM, handler)
+
+    if args.mode == "cleanup":
+        return cleanup(args)
+
+    try:
+        os.makedirs(args.output, mode=0o700, exist_ok=True)
+    except OSError as exc:
+        print("error: cannot create %s: %s" % (args.output, exc), file=sys.stderr)
+        return EXIT_FAIL
+    archive = bool(getattr(args, "archive", False))
+    capture = None
+    if args.mode == "bootloop" and (args.poll <= 0 or args.duration < 0):
+        print("error: --poll must be positive and --duration must not be negative", file=sys.stderr)
+        return EXIT_USAGE
+    if args.mode == "splash" and args.wait < 0:
+        print("error: --wait must not be negative", file=sys.stderr)
+        return EXIT_USAGE
+
+    try:
+        if args.mode == "booted":
+            capture, _stop = mode_booted(args)
+        elif args.mode == "splash":
+            capture, _stop = mode_splash(args)
+        elif args.mode == "bootloop":
+            capture, _stop = mode_bootloop(args)
+        else:
+            parser.print_help()
+            return EXIT_USAGE
+        if not capture.meta.get("interrupted"):
+            if capture.meta.get("state") in (
+                    "running", "monitoring", "connected", "pre-reboot-captured", "waiting-for-recovery"):
+                capture.update_meta(state="complete")
+        result = capture.finalize(archive=archive)
+        print("capture  %s" % result["dir"])
+        print("files    %d (%s)" % (result["files"], human_bytes(result["bytes"])))
+        if result["archive"]:
+            print("archive  %s" % result["archive"])
+            print("sha256   %s" % result["archive_sha256"])
+        print("errors   %d, warnings %d" % (capture.errors, capture.warnings))
+        return EXIT_INTERRUPT if capture.meta.get("interrupted") else EXIT_OK
+    except CollectorError as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        capture = capture or getattr(args, "capture", None)
+        if capture:
+            capture.meta["interrupted"] = True
+            capture.update_meta(state="failed")
+            result = capture.finalize(archive=archive)
+            print("capture  %s" % result["dir"], file=sys.stderr)
+            print("manifest %s" % capture.path("manifest.sha256"), file=sys.stderr)
+        return exc.code
+    except OSError as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        capture = capture or getattr(args, "capture", None)
+        if capture:
+            capture.meta["interrupted"] = True
+            capture.update_meta(state="failed")
+            result = capture.finalize(archive=archive)
+            print("capture  %s" % result["dir"], file=sys.stderr)
+            print("manifest %s" % capture.path("manifest.sha256"), file=sys.stderr)
+        return EXIT_FAIL
+    except KeyboardInterrupt:
+        print("interrupted, keeping partial evidence", file=sys.stderr)
+        capture = capture or getattr(args, "capture", None)
+        if capture:
+            capture.meta["interrupted"] = True
+            capture.update_meta(state="interrupted")
+            result = capture.finalize(archive=archive)
+            print("capture  %s" % result["dir"])
+            print("manifest %s" % capture.path("manifest.sha256"))
+        return EXIT_INTERRUPT
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

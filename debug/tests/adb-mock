@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+import json
+import os
+import sys
+import time
+
+STATE = os.environ.get("MOCK_ADB_STATE")
+if not STATE:
+    sys.stderr.write("MOCK_ADB_STATE is not set\n")
+    sys.exit(99)
+
+
+def state_path(name):
+    return os.path.join(STATE, name)
+
+
+def load_config():
+    try:
+        with open(state_path("config.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def read_index(name):
+    try:
+        with open(state_path(name), encoding="utf-8") as handle:
+            return int(handle.read().strip() or "0")
+    except (OSError, ValueError):
+        return 0
+
+
+def write_index(name, value):
+    with open(state_path(name), "w", encoding="utf-8") as handle:
+        handle.write(str(value))
+
+
+def record(argv):
+    with open(state_path("calls.log"), "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(argv) + "\n")
+
+
+def emit(response):
+    delay = float(response.get("sleep", 0))
+    if delay:
+        time.sleep(delay)
+    out = response.get("out", "")
+    err = response.get("err", "")
+    if out:
+        sys.stdout.write(out)
+    if err:
+        sys.stderr.write(err)
+    sys.exit(int(response.get("code", 0)))
+
+
+def shell_response(command, config):
+    table = config.get("shell", {})
+    if command in table:
+        return table[command]
+    for key, value in table.items():
+        if key.endswith("*") and command.startswith(key[:-1]):
+            return value
+    props = config.get("props", {})
+    if command == "getprop":
+        lines = ["[%s]: [%s]" % (key, value) for key, value in sorted(props.items())]
+        return {"out": "\n".join(lines) + "\n"}
+    if command.startswith("getprop | grep"):
+        prefix = "ro.boot"
+        lines = ["[%s]: [%s]" % (key, value) for key, value in sorted(props.items())
+                 if key.startswith(prefix)]
+        return {"out": "\n".join(lines) + "\n"}
+    if command.startswith("getprop "):
+        key = command[len("getprop "):].strip()
+        return {"out": (props.get(key, "") + "\n") if props.get(key, "") else ""}
+    if command == "id":
+        value = config.get("id", "uid=0(root) gid=0(root) context=u:r:shell:s0")
+        return {"out": value.rstrip("\n") + "\n"}
+    if command == "cat /proc/sys/kernel/random/boot_id":
+        boot_ids = config.get("boot_ids") or ["mock-boot-id"]
+        index = read_index("connections")
+        write_index("connections", index + 1)
+        return {"out": boot_ids[min(index, len(boot_ids) - 1)] + "\n"}
+    if command == "cat /proc/uptime":
+        return {"out": "12.34 56.78\n"}
+    if command == "cat /proc/version":
+        return {"out": "Linux version 4.19.191-mock\n"}
+    if command == "uname -a":
+        return {"out": "Linux localhost 4.19.191-mock aarch64\n"}
+    if command == "cat /proc/cmdline":
+        return {"out": "console=ttyMSM0 androidboot.hardware=mt6768\n"}
+    if command == "cat /proc/bootprof":
+        return {"out": "mock bootprof\n"}
+    if command == "cat /proc/mounts":
+        return {"out": "/dev/block/dm-0 / ext4 ro 0 0\n"}
+    if command == "df -h":
+        return {"out": "Filesystem Size Used Avail Use% Mounted on\n/dev/block/dm-0 100G 10G 90G 10% /\n"}
+    if command == "getenforce":
+        return {"out": "Enforcing\n"}
+    if command == "cat /sys/fs/selinux/enforce":
+        return {"out": "1\n"}
+    if command == "ps -A -T -Z":
+        return {"out": "u:r:init:s0 root 1 1 init\n"}
+    if command == "cat /proc/meminfo":
+        return {"out": "MemTotal: 4000000 kB\n"}
+    if command == "cat /proc/pressure/memory":
+        return {"out": "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"}
+    if command == "service list":
+        return {"out": "Found 1 services:\n0\tmock: [android.mock]\n"}
+    if command == "dumpsys -l":
+        return {"out": "mock\n"}
+    if command == "lshal":
+        return {"out": "mock hal\n"}
+    if command == "dmesg":
+        return {"out": "mock dmesg\n"}
+    if command.startswith("logcat"):
+        return {"out": "mock logcat\n"}
+    if command == "ls -l /sys/fs/pstore":
+        return {"out": "total 0\n-r--r--r-- 1 root root 15 2026-01-01 00:00 console-ramoops-0\n"}
+    if command.startswith("cat /sys/fs/pstore/"):
+        return {"out": "mock pstore content\n"}
+    if command == "ls -l /data/tombstones":
+        return {"out": "-rw------- 1 root root 15 2026-01-01 00:00 tombstone_00\n"}
+    if command == "ls /data/tombstones":
+        return {"out": "tombstone_00\n"}
+    if command == "ls -l /data/anr":
+        return {"out": ""}
+    if command == "ls /data/anr":
+        return {"out": ""}
+    if command == "ls -l /data/vendor/wifi/wlan_logs 2>/dev/null":
+        return {"out": ""}
+    if command == "cat /proc/last_kmsg":
+        return {"code": 1, "err": "cat: /proc/last_kmsg: No such file or directory\n"}
+    if command.startswith("test -f /tmp/recovery.log") or command.startswith("test -e /tmp/recovery.log"):
+        if config.get("recovery"):
+            return {"out": "yes\n"}
+        return {"code": 1, "out": ""}
+    if command.startswith("test -e "):
+        target = command[len("test -e "):].split(" && ")[0].strip()
+        if target in config.get("present", []):
+            return {"out": "yes\n"}
+        return {"code": 1, "out": ""}
+    if command.startswith("cat /tmp/recovery.log"):
+        return {"out": "mock recovery log\n"}
+    if command.startswith("cat /cache/recovery/"):
+        return {"out": "mock cache recovery log\n"}
+    return {"out": ""}
+
+
+def main(argv):
+    record(argv)
+    config = load_config()
+    args = list(argv)
+    if args[:1] == ["-s"] and len(args) >= 2:
+        args = args[2:]
+    if not args:
+        sys.stderr.write("mock adb: no command\n")
+        return 1
+    command = args[0]
+    if command == "devices":
+        devices = config.get("devices", {})
+        sequence = devices.get("sequence")
+        if sequence:
+            index = read_index("polls")
+            write_index("polls", index + 1)
+            lines = sequence[min(index, len(sequence) - 1)]
+        else:
+            lines = devices.get("lines", [])
+        sys.stdout.write("List of devices attached\n")
+        for line in lines:
+            sys.stdout.write(line + "\n")
+        return 0
+    if command == "shell":
+        emit(shell_response(" ".join(args[1:]), config))
+        return 0
+    if command == "pull":
+        if len(args) < 3:
+            sys.stderr.write("mock adb: pull needs remote and local\n")
+            return 1
+        remote, local = args[1], args[2]
+        parent = os.path.dirname(local)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(local, "w", encoding="utf-8") as handle:
+            handle.write("mock pull %s\n" % remote)
+        sys.stdout.write("1 file pulled, 0 skipped.\n")
+        return 0
+    if command == "bugreport":
+        target = args[1] if len(args) > 1 else "."
+        os.makedirs(target, exist_ok=True)
+        path = os.path.join(target, "bugreport-mock.zip")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("mock bugreport\n")
+        sys.stdout.write("Bugreport written to %s\n" % path)
+        return 0
+    if command == "root":
+        sys.stdout.write("restarting adbd as root\n")
+        return 0
+    if command == "wait-for-device":
+        return 0
+    if command == "reboot":
+        sys.stdout.write("reboot requested\n")
+        return 0
+    sys.stderr.write("mock adb: unsupported command %s\n" % command)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
