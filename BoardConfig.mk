@@ -166,8 +166,12 @@ BOARD_AVB_BOOT_ROLLBACK_INDEX_LOCATION := 3
 BOARD_VNDK_VERSION := current
 
 # SELinux
-X663_SEPOLICY_PORT ?= true
+X663_SEPOLICY_PORT ?= false
 X663_SELINUX_PERMISSIVE ?= false
+
+ifeq ($(X663_SEPOLICY_PORT),true)
+$(error X663_SEPOLICY_PORT cannot be enabled while the vendor tree still ships the stock vendor_sepolicy.cil)
+endif
 
 ifeq ($(X663_SELINUX_PERMISSIVE),true)
 ifneq ($(X663_SEPOLICY_PORT),true)
