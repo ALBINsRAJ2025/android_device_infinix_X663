@@ -1,0 +1,2 @@
+type_transition hal_wifi_supplicant_default wifi_data_file:dir wpa_socket "sockets";
+genfscon sysfs /devices/virtual/timed_output/vibrator u:object_r:sysfs_vibrator:s0

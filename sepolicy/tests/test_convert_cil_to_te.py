@@ -222,6 +222,26 @@ class ConversionTest(unittest.TestCase):
         self.assertEqual(line,
                          'genfscon proc /sys/kernel u:object_r:sysfs:s0:c0,c1;')
 
+    def test_drop_removes_the_listed_statement(self):
+        text = ('(typetransition hal_wifi_supplicant_default wifi_data_file '
+                'dir "sockets" wpa_socket)')
+        with tempfile.TemporaryDirectory() as tmp:
+            drop = os.path.join(tmp, 'drops.txt')
+            with open(drop, 'w') as fh:
+                fh.write('type_transition hal_wifi_supplicant_default '
+                         'wifi_data_file:dir wpa_socket "sockets";\n')
+            lines = convert(text, ('--drop', drop))
+        self.assertEqual(lines, [])
+
+    def test_unmatched_drop_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            drop = os.path.join(tmp, 'drops.txt')
+            with open(drop, 'w') as fh:
+                fh.write('type_transition hal_wifi_supplicant_default '
+                         'wifi_data_file:dir no_such_type "sockets";\n')
+            with self.assertRaises(AssertionError):
+                convert('(allow a b (file (read)))', ('--drop', drop))
+
     def test_named_typetransition(self):
         line = one('(typetransition sensorhub_app sensorhub_app anon_inode '
                    '"[userfaultfd]" sensorhub_app_userfaultfd)')

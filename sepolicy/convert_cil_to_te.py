@@ -465,6 +465,24 @@ class Converter(object):
         return '%s:%s' % (sens, ','.join(cats))
 
 
+def apply_drops(out, genfs_out, drops, conv):
+    def keep(lines):
+        kept = []
+        for line in lines:
+            norm = ' '.join(line.split())
+            if norm in drops:
+                drops.discard(norm)
+                conv.count('drop')
+                continue
+            kept.append(line)
+        return kept
+
+    out = keep(out)
+    if genfs_out is not None:
+        genfs_out = keep(genfs_out)
+    return out, genfs_out
+
+
 def read_list(path, suffix=None):
     if not path:
         return []
@@ -499,6 +517,8 @@ def main():
                     help='suffix to strip from identifiers, e.g. _31_0')
     ap.add_argument('--genfs-contexts', default=None,
                     help='write genfscon lines to this context file')
+    ap.add_argument('--drop', default=None,
+                    help='statements to leave out, one per line')
     ap.add_argument('--keep-neverallow', action='store_true')
     args = ap.parse_args()
 
@@ -527,6 +547,13 @@ def main():
         conv.emit(stmts, out, genfs_out, args.keep_neverallow)
     except CilError as exc:
         raise SystemExit('%s: %s' % (args.cil, exc))
+
+    drops = {' '.join(line.split()) for line in read_list(args.drop)}
+    if drops:
+        out, genfs_out = apply_drops(out, genfs_out, drops, conv)
+        if drops:
+            raise SystemExit('drop entries matched nothing: %s'
+                             % ', '.join(sorted(drops)[:5]))
 
     header = ['# SPDX-License-Identifier: Apache-2.0',
               '# Vendor SELinux policy', '']

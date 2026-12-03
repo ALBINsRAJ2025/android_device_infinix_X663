@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Vendor SELinux policy
 attribute hal_trancamserver;
 attribute hal_trancamserver_server;
 attribute hal_transtorage;
@@ -4890,8 +4892,6 @@ typeattribute tnev hal_tnev;
 typeattribute tnev hal_tnev_server;
 typeattribute hap hal_hap;
 typeattribute hap hal_hap_server;
-# SPDX-License-Identifier: Apache-2.0
-# Vendor SELinux policy
 allow init hal_atrace_default_exec:file { read getattr map execute open };
 allow init hal_atrace_default:process { transition };
 allow hal_atrace_default hal_atrace_default_exec:file { read getattr map execute open entrypoint };
