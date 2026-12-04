@@ -90,14 +90,15 @@ stock-wide tests are skipped and the unit tests still run.
 
 ## Enabling
 
-`BoardConfig.mk` gates the port:
+The source policy port is enabled by default in `BoardConfig.mk`:
 
 ```make
-X663_SEPOLICY_PORT ?= false
+X663_SEPOLICY_PORT ?= true
 
 X663_SEPOLICY_DIRS :=
 ifeq ($(X663_SEPOLICY_PORT),true)
 X663_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy
+X663_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
 endif
 BOARD_VENDOR_SEPOLICY_DIRS := $(X663_SEPOLICY_DIRS)
 ```
@@ -106,6 +107,13 @@ BOARD_VENDOR_SEPOLICY_DIRS := $(X663_SEPOLICY_DIRS)
 stock vendor policy and the stock vendor manifest are both version 31.0, and
 the mixed build (platform 32.0, vendor 31.0) compiles the ported policy against
 `prebuilts/api/31.0`.
+
+`device.mk` sets `PRODUCT_PRECOMPILED_SEPOLICY := false`. The vendor makefile
+filters the stock `proprietary/etc/selinux` payload out of `PRODUCT_COPY_FILES`;
+the stock CIL is retained in the vendor checkout only as the conversion and
+comparison input. Thus the intended `/vendor/etc/selinux/vendor_sepolicy.cil`
+comes from the source policy directories, not the extracted stock CIL. The
+stock ODM policy remains a separate input at `/vendor/odm/etc/selinux/`.
 
 ## Mixed-build compat
 
@@ -161,7 +169,8 @@ every `allow` rule is kept, and the policy installed on the device is still
 enforcing. `user` builds keep the assertions and still stop at the same three
 rules until the vendor policy port replaces the mixed `system_ext` input.
 
-Off (default): platform policy + AOSP generic vendor policy; the missing
-vendor rules appear as `avc: denied`. On: compile `vendor.te`; the first build
-reports the symbols only MTK's platform policy provided, and they go into
-`mtk_platform.te` (with the log line), one by one.
+If explicitly disabled with `X663_SEPOLICY_PORT := false`, the build falls
+back to the platform policy plus AOSP generic vendor policy and device-specific
+vendor rules are missing. With the default enabled, `vendor.te` and the
+associated context files are compiled and installed. A full Android build is
+still required to verify the generated image contents.

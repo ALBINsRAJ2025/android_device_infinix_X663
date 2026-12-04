@@ -37,11 +37,11 @@ class StockFirmwareContractTest(unittest.TestCase):
             "BOARD_KERNEL_TAGS_OFFSET := 0x0bc08000",
             "BOARD_DTB_OFFSET := 0x0bc08000",
             'BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.hardware=mt6768',
-            'BOARD_KERNEL_CMDLINE +=' ,
             'BOARD_BOOTIMAGE_PARTITION_SIZE := 33554432',
         )
         for value in required:
             self.assertIn(value, board)
+        self.assertNotIn("androidboot.selinux=permissive", board)
 
         self.assertIn(
             "debug.renderengine.backend=skiaglthreaded",
@@ -65,6 +65,31 @@ class StockFirmwareContractTest(unittest.TestCase):
         self.assertIn("SetBootRegionSlot", self.read("bootctrl/BootControl.cpp"))
         self.assertIn("mount ext4 /dev/block/by-name/md_udc /metadata", recovery)
         self.assertIn("/metadata/ota/snapshots", recovery)
+
+    def test_vendor_policy_is_enabled_as_source_and_not_precompiled(self):
+        board = self.read("BoardConfig.mk")
+        product = self.read("device.mk")
+
+        self.assertIn("X663_SEPOLICY_PORT ?= true", board)
+        self.assertIn("$(DEVICE_PATH)/sepolicy", board)
+        self.assertIn("$(DEVICE_PATH)/sepolicy/vendor", board)
+        self.assertIn("BOARD_VENDOR_SEPOLICY_DIRS := $(X663_SEPOLICY_DIRS)", board)
+        self.assertIn("PRODUCT_PRECOMPILED_SEPOLICY := false", product)
+
+        for source in (
+            "sepolicy/vendor.te",
+            "sepolicy/vendor/genfs_contexts",
+            "sepolicy/file_contexts",
+            "sepolicy/property_contexts",
+            "sepolicy/service_contexts",
+            "sepolicy/hwservice_contexts",
+            "sepolicy/seapp_contexts",
+            "sepolicy/vndservice_contexts",
+        ):
+            self.assertTrue(
+                (DEVICE / source).is_file(),
+                "missing source policy input: %s" % source,
+            )
 
 
 if __name__ == "__main__":

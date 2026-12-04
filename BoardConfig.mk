@@ -55,10 +55,6 @@ BOARD_DTB_OFFSET := 0x0bc08000
 
 BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.hardware=mt6768 androidboot.init_fatal_reboot_target=recovery
 
-ifneq ($(filter userdebug eng,$(TARGET_BUILD_VARIANT)),)
-BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
-endif
-
 BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
 BOARD_MKBOOTIMG_ARGS += --base $(BOARD_KERNEL_BASE)
 BOARD_MKBOOTIMG_ARGS += --pagesize $(BOARD_KERNEL_PAGESIZE)
