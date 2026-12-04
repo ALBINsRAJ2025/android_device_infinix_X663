@@ -118,34 +118,3 @@ $(call inherit-product, $(LOCAL_PATH)/gapps/gapps.mk)
 # Runtime resource overlays
 PRODUCT_PACKAGES += \
     X663FrameworkResOverlay
-
-# MTK IMS stack
-PRODUCT_BOOT_JARS_EXTRA += \
-    trans-framework \
-    mediatek-telephony-base \
-    mediatek-telephony-common \
-    mediatek-common \
-    mediatek-framework \
-    mediatek-ims-common \
-    mediatek-ims-base \
-    mediatek-telecom-common
-
-PRODUCT_PACKAGES += \
-    ImsService \
-    trans-framework \
-    mediatek-telephony-base \
-    mediatek-telephony-common \
-    mediatek-common \
-    mediatek-framework \
-    mediatek-ims-common \
-    mediatek-ims-base \
-    mediatek-telecom-common \
-    mediatek-ims-legacy \
-    mediatek-ims-extension-plugin \
-    mediatek-wfo-legacy \
-    mediatek-services \
-    transsion-services
-
-PRODUCT_COPY_FILES += \
-    vendor/infinix/X663/ims/permissions/com.mediatek.wfo.legacy.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/com.mediatek.wfo.legacy.xml \
-    vendor/infinix/X663/ims/permissions/privapp-permissions-mediatek.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/privapp-permissions-mediatek.xml
