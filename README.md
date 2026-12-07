@@ -26,8 +26,10 @@
 
 ## 🚦 Current State / Status
 
-- **Compilation**: **Build completed successfully** (`lineage-19.1` compiles cleanly to flashable zip via `mka bacon`).
-- **Boot Status**: **Stuck at splash screen** (device reaches the initial Infinix boot splash logo, currently under active bring-up / early init debugging).
+- **Compilation**: **Build completed successfully** — `mka bacon` produces a flashable zip.
+- **Boot Status**: **Boots** on hardware, from this branch (`lineage-19.1-working`), confirmed by the device owner on 2026-12-07.
+- **Working on the device**: camera, RIL, audio, calls, touch, fingerprint, lockscreen, flashlight, and other core features.
+- **Not reported**: features beyond the list above have no explicit test result yet (VoLTE, Bluetooth, Wi-Fi, hotspot, NFC, SD card).
 
 ## 🔨 Build
 
