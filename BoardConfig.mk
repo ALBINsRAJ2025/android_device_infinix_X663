@@ -108,12 +108,7 @@ BOARD_SUPER_PARTITION_SIZE := 7755374592
 BOARD_SUPER_PARTITION_GROUPS := main
 BOARD_MAIN_SIZE := 7753277440
 
-# Reserved free space inside the dynamic partitions that GApps installs into.
-# Measured from the first successful build (2026-12-06):
-#   system 867705112 B, system_ext 324427960 B, product 470626512 B,
-#   vendor 976920880 B -> 2.46 GiB used of the 7.22 GiB main group.
-# Sizes leave the partitions padded so a GApps package can be flashed into
-# them without a resize; ~1 GiB of the main group stays unallocated.
+# Reserved free space inside the dynamic partitions for GApps installs into.
 BOARD_SYSTEMIMAGE_PARTITION_RESERVED_SIZE := 838860800
 BOARD_SYSTEM_EXTIMAGE_PARTITION_RESERVED_SIZE := 838860800
 BOARD_PRODUCTIMAGE_PARTITION_RESERVED_SIZE := 838860800
