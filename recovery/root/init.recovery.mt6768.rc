@@ -38,6 +38,9 @@ on property:sys.usb.config=sideload
     mkdir /metadata/ota 0700 root system
     mkdir /metadata/ota/snapshots 0700 root system
 
+on property:sys.usb.config=adb
+    start x663-recovery-snapshot
+
 service mobicore /system/bin/mcDriverDaemon
     user root
     group root
