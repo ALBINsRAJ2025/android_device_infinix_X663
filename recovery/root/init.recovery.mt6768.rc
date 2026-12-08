@@ -27,6 +27,7 @@ on post-fs
     mkdir /metadata/ota 0700 root system
     mkdir /metadata/ota/snapshots 0700 root system
 
+    start x663-recovery-snapshot
     start mobicore
 
 on property:sys.usb.config=sideload
@@ -41,6 +42,13 @@ service mobicore /system/bin/mcDriverDaemon
     user root
     group root
     seclabel u:r:recovery:s0
+    disabled
+
+service x663-recovery-snapshot /system/bin/sh /system/bin/x663-recovery-snapshot.sh
+    user root
+    group root
+    seclabel u:r:recovery:s0
+    oneshot
     disabled
 
 service charger /system/bin/charger
