@@ -203,7 +203,7 @@ endif
 ifeq ($(X663_SELINUX_PERMISSIVE),true)
 X663_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy_permissive
 endif
-BOARD_VENDOR_SEPOLICY_DIRS := $(X663_SEPOLICY_DIRS) $(DEVICE_PATH)/sepolicy_compat
+BOARD_VENDOR_SEPOLICY_DIRS := $(X663_SEPOLICY_DIRS) $(DEVICE_PATH)/sepolicy_compat $(DEVICE_PATH)/sepolicy_recovery
 
 # Vendor image
 VENDOR_SECURITY_PATCH := 2023-09-05
