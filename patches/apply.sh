@@ -1,0 +1,29 @@
+#!/bin/bash
+set -u
+
+TOP="${ANDROID_BUILD_TOP:-$(cd "$(dirname "$0")/../../../.." && pwd)}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+apply_dir() {
+    src="$1"
+    dir="$2"
+    if [ ! -d "${src}" ]; then
+        echo "apply.sh: ${src} is missing" >&2
+        exit 1
+    fi
+    for p in "${dir}"/*.patch; do
+        [ -e "${p}" ] || continue
+        name="$(basename "${p}")"
+        if git -C "${src}" apply --check "${p}" 2>/dev/null; then
+            git -C "${src}" apply "${p}" || exit 1
+            echo "applied ${name}"
+        elif git -C "${src}" apply --check --reverse "${p}" 2>/dev/null; then
+            echo "already applied ${name}"
+        else
+            echo "apply.sh: cannot apply ${name} in ${src}" >&2
+            exit 1
+        fi
+    done
+}
+
+apply_dir "${TOP}/system/core" "${HERE}/system_core"

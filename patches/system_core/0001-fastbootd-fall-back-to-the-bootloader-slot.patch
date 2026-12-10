@@ -1,0 +1,29 @@
+diff --git a/fastboot/device/fastboot_device.cpp b/fastboot/device/fastboot_device.cpp
+index 64a934ddb..d81446c7b 100644
+--- a/fastboot/device/fastboot_device.cpp
++++ b/fastboot/device/fastboot_device.cpp
+@@ -75,6 +75,10 @@ FastbootDevice::FastbootDevice()
+ 
+     if (boot_control_hal_) {
+         boot1_1_ = android::hardware::boot::V1_1::IBootControl::castFrom(boot_control_hal_);
++    } else {
++        // Recovery does not run hwservicemanager, so the HAL is absent there.
++        // The bootloader slot suffix is the authoritative current slot.
++        active_slot_ = android::base::GetProperty("ro.boot.slot_suffix", "");
+     }
+ 
+     // Make sure cache is unmounted, since recovery will have mounted it for
+diff --git a/fastboot/device/variables.cpp b/fastboot/device/variables.cpp
+index dd9d049df..13427ca5a 100644
+--- a/fastboot/device/variables.cpp
++++ b/fastboot/device/variables.cpp
+@@ -213,7 +213,8 @@ bool GetSlotCount(FastbootDevice* device, const std::vector<std::string>& /* arg
+                   std::string* message) {
+     auto boot_control_hal = device->boot_control_hal();
+     if (!boot_control_hal) {
+-        *message = "0";
++        // A/B devices expose a slot suffix; recovery has no HAL to count slots.
++        *message = device->GetCurrentSlot().empty() ? "0" : "2";
+     } else {
+         *message = std::to_string(boot_control_hal->getNumberSlots());
+     }
