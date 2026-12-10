@@ -27,3 +27,5 @@ apply_dir() {
 }
 
 apply_dir "${TOP}/system/core" "${HERE}/system_core"
+apply_dir "${TOP}/frameworks/base" "${HERE}/frameworks_base"
+apply_dir "${TOP}/build/soong" "${HERE}/build_soong"
