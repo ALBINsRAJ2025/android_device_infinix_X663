@@ -3,6 +3,7 @@
 (typeattributeset property_type vendor_sms_md_ready_prop)
 (typeattributeset vendor_property_type vendor_sms_md_ready_prop)
 (allow rild vendor_sms_md_ready_prop (property_service (set)))
+(allow rild vendor_sms_md_ready_prop (file (getattr map open read)))
 (genfscon sysfs "/module/musb_hdrc" (u object_r sysfs_android_usb ((s0) (s0))))
 (genfscon sysfs "/devices/platform/usb_switch/power_supply" (u object_r sysfs_batteryinfo ((s0) (s0))))
 (allow init vendor_mtk_soc_prop (property_service (set)))
