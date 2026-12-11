@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ALBINsRAJ2025 <albinsraj2025@gmail.com>
+Date: Fri, 11 Dec 2026 11:15:00 +0700
+Subject: [PATCH] SystemUI: keep the wm shell subpackages from shrinking
+
+Error: java.lang.VerifyError: Verifier rejected class
+        com.android.wm.shell.protolog.ShellProtoLogImpl: void
+        <clinit>() failed to verify: register v0 has type
+        ShellProtoLogGroup[] but expected IProtoLogGroup[], in
+        /system_ext/priv-app/SystemUI/SystemUI.apk!classes2.dex.
+Cause: -keep class com.android.wm.shell.* matches only the classes
+        directly in that package; com.android.wm.shell.protolog is
+        still shrunk, and the shrinker drops the implements clause of
+        ShellProtoLogGroup while ShellProtoLogImpl keeps the
+        IProtoLogGroup[] field type.
+Fix: widen the keep rule to com.android.wm.shell.** so the subpackages
+        are kept, as the comment intends.
+Verify: R8 3.0.41-sc04 with this build's exact input and flags emitted
+        the class with no interface before the change and with
+        IProtoLogGroup after it; the built APK dex is checked after the
+        rebuild.
+---
+ packages/SystemUI/proguard.flags | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/proguard.flags b/packages/SystemUI/proguard.flags
+index 8cb2580aa210..882bf889bdc6 100644
+--- a/packages/SystemUI/proguard.flags
++++ b/packages/SystemUI/proguard.flags
+@@ -47,7 +47,7 @@
+ }
+ 
+ # Keep the wm shell lib
+--keep class com.android.wm.shell.*
++-keep class com.android.wm.shell.**
+ # Keep the protolog group methods that are called by the generated code
+ -keepclassmembers class com.android.wm.shell.protolog.ShellProtoLogGroup {
+     *;
