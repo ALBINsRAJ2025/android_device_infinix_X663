@@ -9,3 +9,7 @@ on post-fs
     chmod 0771 /mnt/vendor/persist
     restorecon /mnt/vendor/persist
     mkdir /mnt/vendor/persist/mcRegistry 0771 system system
+
+on boot
+    chown system system /proc/mtk_battery_cmd/en_power_path
+    chmod 0660 /proc/mtk_battery_cmd/en_power_path

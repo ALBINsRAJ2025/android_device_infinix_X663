@@ -58,6 +58,10 @@ PRODUCT_PACKAGES += \
     android.hardware.fastboot@1.1-impl-mock \
     android.hardware.health@2.1-impl.recovery
 
+# Lineage health HAL
+PRODUCT_PACKAGES += \
+    vendor.lineage.health-service.default
+
 PRODUCT_SHIPPING_API_LEVEL := 30
 PRODUCT_CHARACTERISTICS := phone
 
