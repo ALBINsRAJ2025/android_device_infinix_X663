@@ -62,6 +62,30 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     vendor.lineage.health-service.default
 
+# Stock MTK IMS
+PRODUCT_PACKAGES += \
+    MtkImsService
+
+IMS_LIBS := \
+    libcomutils.so \
+    libimsma.so \
+    libimsma_adapt.so \
+    libimsma_rtp.so \
+    libimsma_socketwrapper.so \
+    libmtk_vt_service.so \
+    libsignal.so \
+    libsink.so \
+    libsource.so \
+    libvcodec_cap.so \
+    libvcodec_capenc.so \
+    libvt_avsync.so
+
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/ims/mediatek-ims-all.jar:$(TARGET_COPY_OUT_SYSTEM)/framework/mediatek-ims-all.jar \
+    $(LOCAL_PATH)/ims/etc/permissions/com.mediatek.wfo.legacy.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/com.mediatek.wfo.legacy.xml \
+    $(LOCAL_PATH)/ims/etc/permissions/privapp-permissions-com.mediatek.ims.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/privapp-permissions-com.mediatek.ims.xml \
+    $(foreach lib,$(IMS_LIBS),$(LOCAL_PATH)/ims/lib64/$(lib):$(TARGET_COPY_OUT_SYSTEM)/lib64/$(lib))
+
 PRODUCT_SHIPPING_API_LEVEL := 30
 PRODUCT_CHARACTERISTICS := phone
 

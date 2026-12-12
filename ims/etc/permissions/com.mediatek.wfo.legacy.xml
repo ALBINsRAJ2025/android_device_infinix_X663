@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared library for the stock MTK IMS service -->
+<permissions>
+    <library name="com.mediatek.wfo.legacy"
+            file="/system/framework/mediatek-ims-all.jar" />
+</permissions>
